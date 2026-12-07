@@ -1,0 +1,58 @@
+name: dbt CI
+
+# Every pull request regenerates the raw data, loads it into DuckDB and runs
+# the full `dbt build` (seeds, models, data tests, unit tests).
+# Free, fast, and needs no warehouse credentials, so it also runs on forks.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DBT_PROFILES_DIR: ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate and load raw data
+        run: |
+          python scripts/generate_data.py --out data/raw
+          python scripts/load_raw.py --target duckdb
+
+      - name: Check source freshness
+        run: dbt source freshness
+
+      - name: dbt build
+        run: dbt build --fail-fast
+
+  # Optional: build in Snowflake on merge to main.
+  # Add SNOWFLAKE_ACCOUNT / SNOWFLAKE_USER / SNOWFLAKE_PASSWORD as repo secrets
+  # and set the repo variable SNOWFLAKE_ENABLED=true to turn this on.
+  deploy-snowflake:
+    if: github.ref == 'refs/heads/main' && vars.SNOWFLAKE_ENABLED == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: mkdir -p ~/.dbt && cp profiles.example.yml ~/.dbt/profiles.yml
+      - run: dbt build --target prod

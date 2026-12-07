@@ -1,0 +1,42 @@
+name: Publish dbt docs
+
+# Builds the project on every merge to main and publishes the dbt docs site
+# (model descriptions, column docs, lineage graph) to GitHub Pages.
+# Enable it once under Settings -> Pages -> Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    env:
+      DBT_PROFILES_DIR: ci
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: |
+          python scripts/generate_data.py --out data/raw
+          python scripts/load_raw.py --target duckdb
+          dbt build
+          dbt docs generate --static
+          mkdir -p site && cp target/static_index.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
