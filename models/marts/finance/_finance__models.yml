@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: fct_plan_monthly_pmpm
+    description: >
+      Monthly pharmacy cost and utilization per plan. PMPM = plan paid /
+      member months. Adjusted scripts count 90-day fills as three.
+    columns:
+      - name: plan_month_id
+        data_tests: [unique, not_null]
+      - name: member_months
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "> 0"
+      - name: plan_paid_pmpm
+        data_tests: [not_null]
+      - name: generic_dispensing_rate
+        description: Share of net scripts that were generics. Industry benchmark is roughly 85-90%.
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "between 0 and 1"
+
+  - name: fct_therapeutic_class_monthly
+    description: Monthly spend and utilization by therapeutic class across all plans.
+    columns:
+      - name: class_month_id
+        data_tests: [unique, not_null]

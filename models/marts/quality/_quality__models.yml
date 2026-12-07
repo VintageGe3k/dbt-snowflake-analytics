@@ -1,0 +1,38 @@
+version: 2
+
+models:
+  - name: fct_medication_adherence
+    description: >
+      Member-level Proportion of Days Covered (PDC) for the three CMS Part D
+      Star Ratings adherence measures. See the model SQL for the method and
+      its documented simplifications.
+    columns:
+      - name: adherence_id
+        data_tests: [unique, not_null]
+      - name: measure_id
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [PDC-STA, PDC-RASA, PDC-DR]
+      - name: pdc
+        data_tests:
+          - not_null
+          - expression_is_true:
+              arguments:
+                expression: "between 0 and 1"
+      - name: treatment_days
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: ">= 1"
+
+  - name: fct_adherence_measure_rates
+    description: Adherence rate (share of denominator members with PDC >= 0.8) per plan, measure and year.
+    columns:
+      - name: plan_measure_year_id
+        data_tests: [unique, not_null]
+      - name: adherence_rate
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "between 0 and 1"

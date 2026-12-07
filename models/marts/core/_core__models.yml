@@ -1,0 +1,166 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: Calendar table, 2023-2027.
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+
+  - name: dim_members
+    description: >
+      One row per member with age as of the analysis end date and current
+      coverage. Name and date of birth are PHI and are masked in Snowflake
+      for every role except PHI_READER.
+    columns:
+      - name: member_id
+        data_tests: [unique, not_null]
+      - name: first_name
+        config:
+          meta: {contains_phi: true}
+      - name: last_name
+        config:
+          meta: {contains_phi: true}
+      - name: date_of_birth
+        config:
+          meta: {contains_phi: true, masking_policy: phi_date}
+      - name: age
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "between 0 and 120"
+
+  - name: dim_drugs
+    description: One row per 11-digit NDC with clinical classification and the adherence measure it counts toward.
+    columns:
+      - name: ndc11
+        data_tests: [unique, not_null]
+      - name: adherence_measure_id
+        description: CMS Star Ratings PDC measure (PDC-STA, PDC-RASA, PDC-DR), if any.
+
+  - name: dim_pharmacies
+    columns:
+      - name: pharmacy_npi
+        data_tests: [unique, not_null]
+
+  - name: fct_eligibility_spans
+    description: >
+      Continuous coverage spans after merging contiguous enrollment records
+      (gaps and islands). source_records_merged shows how many raw records
+      collapsed into each span.
+    columns:
+      - name: eligibility_span_id
+        data_tests: [unique, not_null]
+      - name: member_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_members')
+                field: member_id
+    data_tests:
+      - no_overlapping_spans:
+          arguments:
+            partition_by: member_id
+            start_column: span_start_date
+            end_column: span_end_date
+
+  - name: fct_member_months
+    description: One row per member per covered month. The denominator for all PMPM metrics.
+    columns:
+      - name: member_month_id
+        description: A duplicate here would mean a member counted twice in a month (overlapping coverage).
+        data_tests: [unique, not_null]
+
+  - name: fct_pharmacy_claims
+    description: >
+      One row per original paid claim, net of reversals. Incremental, with the
+      lookback keyed on the latest activity on the claim so late reversals
+      update the original row. Formulary tier is joined point-in-time on the
+      fill date.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: member_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_members')
+                field: member_id
+      - name: ndc11
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_drugs')
+                field: ndc11
+      - name: formulary_tier
+        description: Tier in force on the fill date. Null means the drug wasn't on the plan's formulary that day.
+        data_tests: [not_null]
+      - name: is_paid_outside_eligibility
+        description: >
+          Paid while the member had no coverage on record, typically after a
+          retroactive termination. These are recoverable from the PBM.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [false]
+              config:
+                severity: warn
+      - name: net_plan_paid
+        description: Plan paid amount, or 0 if the claim was reversed.
+        data_tests: [not_null]
+      - name: net_script_count
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+
+  - name: fct_claim_rejections
+    description: One row per rejected claim with reason and whether the member got the drug within 30 days.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: reject_reason
+        description: Null would mean an NCPDP reject code missing from the reject_codes seed.
+        data_tests: [not_null]
+
+unit_tests:
+  - name: test_gaps_and_islands_merging
+    description: >
+      Contiguous and overlapping records for the same plan merge into one span;
+      a gap starts a new span; a different plan is always a separate span.
+    model: int_eligibility__merged_spans
+    given:
+      - input: ref('stg_enrollment__eligibility')
+        rows:
+          - {member_id: M1, plan_id: P1, coverage_start_date: 2024-01-01, coverage_end_date: 2024-06-30}
+          - {member_id: M1, plan_id: P1, coverage_start_date: 2024-07-01, coverage_end_date: 2024-12-31}  # contiguous
+          - {member_id: M1, plan_id: P1, coverage_start_date: 2024-12-01, coverage_end_date: 2025-03-31}  # overlapping
+          - {member_id: M1, plan_id: P1, coverage_start_date: 2025-06-01, coverage_end_date: 9999-12-31}  # after a gap
+          - {member_id: M1, plan_id: P2, coverage_start_date: 2025-04-01, coverage_end_date: 2025-05-31}  # other plan
+    expect:
+      rows:
+        - {member_id: M1, plan_id: P1, span_start_date: 2024-01-01, span_end_date: 2025-03-31, source_records_merged: 3}
+        - {member_id: M1, plan_id: P1, span_start_date: 2025-06-01, span_end_date: 9999-12-31, source_records_merged: 1}
+        - {member_id: M1, plan_id: P2, span_start_date: 2025-04-01, span_end_date: 2025-05-31, source_records_merged: 1}
+
+  - name: test_ndc_normalization_all_formats
+    description: Every NDC format the PBM sends normalises to the same 11-digit code.
+    model: stg_drug_reference__ndcs
+    given:
+      - input: source('drug_reference', 'ndc_reference')
+        rows:
+          - {ndc11: "00002143380", generic_name: a, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+          - {ndc11: "00002-1433-80", generic_name: b, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+          - {ndc11: "0002-1433-80", generic_name: c, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+          - {ndc11: "2143380", generic_name: d, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+          - {ndc11: "12345-678-90", generic_name: e, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+          - {ndc11: "12345-6789-0", generic_name: f, strength: x, therapeutic_class: c, brand_generic_code: G, specialty_flag: N, maintenance_flag: Y}
+    expect:
+      rows:
+        - {generic_name: a, ndc11: "00002143380"}
+        - {generic_name: b, ndc11: "00002143380"}
+        - {generic_name: c, ndc11: "00002143380"}
+        - {generic_name: d, ndc11: "00002143380"}
+        - {generic_name: e, ndc11: "12345067890"}
+        - {generic_name: f, ndc11: "12345678900"}
