@@ -1,0 +1,32 @@
+# Copy to ~/.dbt/profiles.yml (or set DBT_PROFILES_DIR) and set the env vars.
+# `dev` builds into a personal schema prefix so you never overwrite prod.
+summit_rx:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+      role: transformer
+      warehouse: transforming_wh
+      database: analytics
+      schema: "dbt_{{ env_var('USER', 'dev') | lower }}"
+      threads: 8
+
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+      role: transformer
+      warehouse: transforming_wh
+      database: analytics
+      schema: prod
+      threads: 8
+
+    # Local / CI target: zero cost, no credentials needed
+    duckdb:
+      type: duckdb
+      path: summit_rx.duckdb
+      threads: 4

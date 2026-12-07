@@ -1,0 +1,8 @@
+# Profile used by GitHub Actions and for quick local runs: no credentials needed.
+summit_rx:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: summit_rx.duckdb
+      threads: 4
