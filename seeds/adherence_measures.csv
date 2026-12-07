@@ -1,0 +1,5 @@
+therapeutic_class,measure_id,measure_name
+statin,PDC-STA,Medication Adherence for Cholesterol (Statins)
+ras_antagonist,PDC-RASA,Medication Adherence for Hypertension (RAS Antagonists)
+diabetes_oral,PDC-DR,Medication Adherence for Diabetes Medications
+glp1_agonist,PDC-DR,Medication Adherence for Diabetes Medications

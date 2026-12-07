@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: drug_reference
+    description: >
+      Licensed drug reference file (the role Medi-Span or First Databank play
+      in real life), keyed by 11-digit NDC.
+    database: "{{ 'raw' if target.type == 'snowflake' else target.database }}"
+    schema: "{{ 'drug_reference' if target.type == 'snowflake' else 'raw_drug_reference' }}"
+    tables:
+      - name: ndc_reference

@@ -1,0 +1,22 @@
+version: 2
+
+sources:
+  - name: enrollment
+    description: >
+      Member and coverage records from Summit Health Plan's enrollment
+      system, delivered as daily full extracts. Contains PHI.
+    database: "{{ 'raw' if target.type == 'snowflake' else target.database }}"
+    schema: "{{ 'enrollment' if target.type == 'snowflake' else 'raw_enrollment' }}"
+    config:
+      loaded_at_field: "cast(_loaded_at as timestamp)"
+      freshness:
+        warn_after: {count: 24, period: hour}
+        error_after: {count: 48, period: hour}
+    tables:
+      - name: members
+        description: One row per member. Demographics are PHI.
+      - name: eligibility
+        description: >
+          Coverage spans. A member can have many; administrative changes split
+          one real span into several contiguous records, and the extract
+          occasionally repeats rows. Open-ended spans arrive as NULL or 9999-12-31.

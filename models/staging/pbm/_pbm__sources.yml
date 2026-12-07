@@ -1,0 +1,27 @@
+version: 2
+
+sources:
+  - name: pbm
+    description: >
+      Daily files from the pharmacy benefit manager (PBM) that adjudicates
+      Summit's pharmacy claims.
+    database: "{{ 'raw' if target.type == 'snowflake' else target.database }}"
+    schema: "{{ 'pbm' if target.type == 'snowflake' else 'raw_pbm' }}"
+    config:
+      loaded_at_field: "cast(_loaded_at as timestamp)"
+      freshness:
+        warn_after: {count: 24, period: hour}
+        error_after: {count: 48, period: hour}
+    tables:
+      - name: pharmacy_claims
+        description: >
+          Claim transactions. Paid (P), reversed (R) and rejected (X). A reversal
+          is a new transaction pointing at the original via reversal_of_claim_id,
+          with negated amounts, and can arrive weeks later. The PBM sometimes
+          re-transmits the same claim.
+      - name: pharmacies
+        description: Network pharmacies, keyed by NPI.
+      - name: formulary
+        description: >
+          Effective-dated formulary: tier and prior-auth requirement per plan and
+          NDC. An open effective_to means currently in force.

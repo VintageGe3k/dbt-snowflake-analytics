@@ -1,0 +1,146 @@
+version: 2
+
+models:
+  - name: stg_enrollment__members
+    description: One row per member. Dates of birth parsed from mixed formats, gender standardised to F / M / U.
+    columns:
+      - name: member_id
+        data_tests: [unique, not_null]
+      - name: date_of_birth
+        description: PHI. Null would mean an unrecognised date format.
+        config:
+          meta: {contains_phi: true, masking_policy: phi_date}
+        data_tests: [not_null]
+      - name: first_name
+        config:
+          meta: {contains_phi: true}
+      - name: last_name
+        config:
+          meta: {contains_phi: true}
+      - name: gender
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [F, M, U]
+
+  - name: stg_enrollment__eligibility
+    description: One row per coverage record, duplicates removed, open-ended spans standardised to 9999-12-31.
+    columns:
+      - name: eligibility_record_id
+        data_tests: [unique, not_null]
+      - name: member_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_enrollment__members')
+                field: member_id
+      - name: plan_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('plans')
+                field: plan_id
+      - name: coverage_start_date
+        data_tests: [not_null]
+      - name: coverage_end_date
+        data_tests: [not_null]
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "coverage_end_date >= coverage_start_date"
+
+  - name: stg_pbm__pharmacy_claims
+    description: >
+      One row per claim transaction from the PBM. NDCs normalised to 11 digits,
+      NCPDP dates parsed, amounts parsed from strings, transaction types standardised.
+    columns:
+      - name: claim_id
+        data_tests: [unique, not_null]
+      - name: reversal_of_claim_id
+        description: For reversals, the claim being reversed.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_pbm__pharmacy_claims')
+                field: claim_id
+      - name: member_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_enrollment__members')
+                field: member_id
+      - name: ndc11
+        description: >
+          11-digit NDC after normalisation. The relationships test is the proof
+          the normalisation works: every claim NDC must exist in the drug reference.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_drug_reference__ndcs')
+                field: ndc11
+      - name: pharmacy_npi
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_pbm__pharmacies')
+                field: pharmacy_npi
+      - name: fill_date
+        data_tests: [not_null]
+      - name: days_supply
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "between 1 and 120"
+      - name: transaction_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [paid, reversed, rejected]
+      - name: plan_paid
+        data_tests: [not_null]
+      - name: member_paid
+        data_tests: [not_null]
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "(transaction_type = 'rejected') = (reject_code is not null)"
+          config:
+            description: Rejected claims, and only rejected claims, carry a reject code.
+      - expression_is_true:
+          arguments:
+            expression: "(transaction_type = 'reversed') = (reversal_of_claim_id is not null)"
+
+  - name: stg_pbm__pharmacies
+    columns:
+      - name: pharmacy_npi
+        data_tests: [unique, not_null]
+      - name: pharmacy_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [retail, mail_order, specialty]
+
+  - name: stg_pbm__formulary
+    description: Effective-dated formulary entries.
+    columns:
+      - name: formulary_entry_id
+        data_tests: [unique, not_null]
+      - name: formulary_tier
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "between 1 and 5"
+
+  - name: stg_drug_reference__ndcs
+    columns:
+      - name: ndc11
+        data_tests:
+          - unique
+          - not_null
+          - expression_is_true:
+              arguments:
+                expression: "like '___________'"

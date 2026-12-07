@@ -1,0 +1,5 @@
+reject_code,reject_reason,reject_category
+70,Product/service not covered,coverage
+75,Prior authorization required,utilization_management
+76,Plan limitations exceeded,utilization_management
+79,Refill too soon,utilization_management

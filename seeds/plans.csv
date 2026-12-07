@@ -1,0 +1,4 @@
+plan_id,plan_name,line_of_business,is_high_deductible
+COMM-PPO,Summit Commercial PPO,commercial,false
+COMM-HDHP,Summit Commercial HDHP,commercial,true
+MAPD-01,Summit Medicare Advantage Rx,medicare,false
